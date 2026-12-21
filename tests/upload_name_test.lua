@@ -48,6 +48,11 @@ check("a DNG rendered from a RAW is named .dng",
 local jpg = fakePhoto("IMG_0001.JPG", false)
 check("a JPEG rendered from a JPEG keeps the catalog name, case and all",
     util.uploadNameFor(jpg, "/tmp/render/IMG_0001.jpg") == "IMG_0001.JPG")
+check("an extensionless render in a dotted folder keeps the catalog name",
+    util.uploadNameFor(arw, "/tmp/render.1/_DSC9008") == "_DSC9008.ARW",
+    util.uploadNameFor(arw, "/tmp/render.1/_DSC9008"))
+check("a Windows path's folder dots are ignored too",
+    util.extensionOf("C:\\Exports\\v1.2\\IMG_1") == nil)
 check("a renamed render still takes the catalog stem",
     util.uploadNameFor(arw, "/tmp/render/Wedding-001.jpg") == "_DSC9008.jpg")
 

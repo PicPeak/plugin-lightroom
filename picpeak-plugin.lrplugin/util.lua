@@ -194,12 +194,15 @@ function util.stemOf(filename)
     return (name:gsub("%.[^.]+$", ""))
 end
 
--- The lowercase extension without the dot, or nil.
+-- The lowercase extension without the dot, or nil. Only the last path
+-- segment counts: a dot in a folder name ("/tmp/render.1/IMG_1234") is not
+-- an extension.
 function util.extensionOf(filename)
     if util.nilOrEmpty(filename) then
         return nil
     end
-    local ext = tostring(filename):match("%.([^.]+)$")
+    local leaf = tostring(filename):gsub("^.*[/\\]", "")
+    local ext = leaf:match("%.([^.]+)$")
     return ext and ext:lower() or nil
 end
 
