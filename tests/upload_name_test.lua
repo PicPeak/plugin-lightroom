@@ -1,9 +1,11 @@
 --[[
-    Upload naming for photos and videos (issue 8).
+    Upload naming for photos and videos (issues 8 and 12).
 
-    A photo is uploaded under its catalog name, which the round-trip matches
-    on. A video takes the rendered file's extension, so an .MOV exported as an
-    H.264 .mp4 is not stored on PicPeak as .MOV.
+    A render is uploaded under the catalog stem with the rendered file's
+    extension: a JPEG rendered from an .ARW arrives as .jpg (issue 12), an .MOV
+    exported as an H.264 .mp4 arrives as .mp4. A render of the same type, such
+    as an "Original" export, keeps the catalog name. The round-trip matches on
+    the stem, so it holds either way.
 
     Run from the repository root with any Lua 5.1+ interpreter:
 
@@ -35,14 +37,26 @@ local function fakePhoto(fileName, isVideo)
 end
 
 local photo = fakePhoto("IMG_1234.CR3", false)
-check("a photo keeps its catalog name", util.uploadNameFor(photo, "/tmp/render/IMG_1234.jpg") == "IMG_1234.CR3")
+check("a JPEG rendered from a RAW takes the rendered extension",
+    util.uploadNameFor(photo, "/tmp/render/IMG_1234.jpg") == "IMG_1234.jpg",
+    util.uploadNameFor(photo, "/tmp/render/IMG_1234.jpg"))
+local arw = fakePhoto("_DSC9008.ARW", false)
+check("an original RAW export keeps its catalog name",
+    util.uploadNameFor(arw, "/tmp/render/_DSC9008.ARW") == "_DSC9008.ARW")
+check("a DNG rendered from a RAW is named .dng",
+    util.uploadNameFor(arw, "/tmp/render/_DSC9008.dng") == "_DSC9008.dng")
+local jpg = fakePhoto("IMG_0001.JPG", false)
+check("a JPEG rendered from a JPEG keeps the catalog name, case and all",
+    util.uploadNameFor(jpg, "/tmp/render/IMG_0001.jpg") == "IMG_0001.JPG")
+check("a renamed render still takes the catalog stem",
+    util.uploadNameFor(arw, "/tmp/render/Wedding-001.jpg") == "_DSC9008.jpg")
 
 local mov = fakePhoto("CLIP_0001.MOV", true)
 check("a transcoded video takes the rendered extension",
     util.uploadNameFor(mov, "/tmp/render/CLIP_0001.mp4") == "CLIP_0001.mp4",
     util.uploadNameFor(mov, "/tmp/render/CLIP_0001.mp4"))
-check("an original video keeps its own extension, lower-cased from the render",
-    util.uploadNameFor(mov, "/tmp/render/CLIP_0001.MOV") == "CLIP_0001.mov")
+check("an original video keeps its catalog name",
+    util.uploadNameFor(mov, "/tmp/render/CLIP_0001.MOV") == "CLIP_0001.MOV")
 check("a render without an extension leaves the catalog name",
     util.uploadNameFor(mov, "/tmp/render/CLIP_0001") == "CLIP_0001.MOV")
 
