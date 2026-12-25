@@ -1,8 +1,22 @@
 require("PicPeakAPI")
 require("MetadataTask")
 require("SharedDialogSections")
+require("EventForm")
 
 PublishTask = {}
+
+-- The new-event fields of a collection's settings, by v1 body key. There is
+-- no event_name: the collection name is the event name.
+local EVENT_FIELD_MAP = {
+    event_date = "eventDate",
+    customer_name = "customerName",
+    customer_email = "customerEmail",
+    admin_email = "adminEmail",
+    require_password = "requirePassword",
+    password = "password",
+    expires_at = "expiresAt",
+}
+local EVENT_FORM_SKIP = { event_name = true }
 
 -- ---------------------------------------------------------------------------
 -- Resolve or create the event for a publish collection.
@@ -33,6 +47,23 @@ local function resolvePublishEvent(picpeak, exportContext)
         end
     end
 
+    -- The settings dialog blocks saving while a mandatory field is empty, but
+    -- the server's requirements can change after the collection was made,
+    -- and the v1 API does not enforce them itself.
+    local missing = EventForm.missingFields(
+        EventForm.collect(cs, EVENT_FIELD_MAP),
+        picpeak:getEventFieldRequirements(),
+        { skip = EVENT_FORM_SKIP }
+    )
+    if #missing > 0 then
+        ErrorHandler.handleError(
+            "This PicPeak server requires more details before it creates the event for '"
+                .. collectionName .. "'.",
+            EventForm.missingMessage(missing) .. ". Add them in the collection's settings and publish again."
+        )
+        return nil
+    end
+
     -- Build creation params from collection settings
     local newId, shareUrl = picpeak:createEvent({
         event_name          = collectionName,
@@ -51,7 +82,8 @@ local function resolvePublishEvent(picpeak, exportContext)
     if not newId then
         ErrorHandler.handleError(
             "Failed to create PicPeak event for collection '" .. collectionName .. "'.",
-            "resolvePublishEvent: createEvent returned nil"
+            -- On failure the second return value is the server's reason.
+            shareUrl or "resolvePublishEvent: createEvent returned nil"
         )
         return nil
     end
@@ -243,9 +275,12 @@ local function seedPluginContext(ctx, cs)
 end
 
 function PublishTask.viewForCollectionSettings(f, publishSettings, info)
-    -- Existing published collection: show read-only summary
-    if info.publishedCollection ~= nil then
-        local remoteId = info.publishedCollection:getRemoteId()
+    -- A collection already bound to an event: show a read-only summary.
+    -- One that has no event yet (never published, or saved before a field
+    -- became mandatory) keeps the form, so its details can still be fixed.
+    local boundRemoteId = info.publishedCollection ~= nil and info.publishedCollection:getRemoteId() or nil
+    if boundRemoteId ~= nil and boundRemoteId ~= "" then
+        local remoteId = boundRemoteId
         local name = info.publishedCollection:getName()
         local rows = {}
         if remoteId then
@@ -269,17 +304,32 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
     local cs = info.collectionSettings or {}
     seedPluginContext(ctx, cs)
 
-    -- Async: load event list for "use existing" picker
+    -- Create/Save stays disabled while a field the server requires is empty.
+    EventForm.attach(ctx, EVENT_FIELD_MAP, {
+        skip = EVENT_FORM_SKIP,
+        watch = { "albumCreationStrategy" },
+        isActive = function(props) return props.albumCreationStrategy == "collection" end,
+        onChange = function(missing)
+            ctx.LR_canSaveCollection = (#missing == 0)
+        end,
+    })
+
+    -- Async: the event list for the "use existing" picker, then the event
+    -- types and mandatory fields for the new-event form.
     LrTasks.startAsyncTask(function()
         local picpeak = PicPeakAPI:new(publishSettings.url, publishSettings.apiToken)
         local events = picpeak:getEvents()
         local items = { { title = "Please select", value = "0" } }
         for _, e in ipairs(events or {}) do table.insert(items, e) end
         ctx.picpeakEvents = items
+        EventForm.load(ctx, picpeak, "eventType")
     end)
 
     local bind = LrView.bind
     local lw = LrView.share("cs_lw")
+    local function label(text, fieldId)
+        return EventForm.label(f, ctx, text, lw, fieldId)
+    end
 
     return f:group_box({
         bind_to_object = ctx,
@@ -333,17 +383,13 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
                         spacing = f:control_spacing(),
                         fill_horizontal = 1,
                         f:row({
-                            f:static_text({ title = "Event type:", alignment = "right", width = lw }),
-                            f:popup_menu({
-                                value = bind("eventType"),
-                                items = SharedDialogSections.EVENT_TYPES,
-                                immediate = true,
-                            }),
+                            label("Event type"),
+                            EventForm.typeMenu(f, ctx, "eventType"),
                         }),
                         f:row({
-                            f:static_text({ title = "Event date:", alignment = "right", width = lw }),
+                            label("Event date", "event_date"),
                             f:edit_field({ value = bind("eventDate"), width_in_chars = 14, immediate = true }),
-                            f:static_text({ title = "YYYY-MM-DD, optional", font = "<system/small>" }),
+                            EventForm.hint(f, ctx, "event_date", "YYYY-MM-DD"),
                         }),
                     }),
                 }),
@@ -355,20 +401,20 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
                         spacing = f:control_spacing(),
                         fill_horizontal = 1,
                         f:row({
-                            f:static_text({ title = "Customer name:", alignment = "right", width = lw }),
+                            label("Customer name", "customer_name"),
                             f:edit_field({ value = bind("customerName"), fill_horizontal = 1, immediate = true }),
                         }),
                         f:row({
-                            f:static_text({ title = "Customer email:", alignment = "right", width = lw }),
+                            label("Customer email", "customer_email"),
                             f:edit_field({ value = bind("customerEmail"), fill_horizontal = 1, immediate = true }),
                         }),
                         f:row({
-                            f:static_text({ title = "Customer phone:", alignment = "right", width = lw }),
+                            label("Customer phone"),
                             f:edit_field({ value = bind("customerPhone"), fill_horizontal = 1, immediate = true }),
                             f:static_text({ title = "optional", font = "<system/small>" }),
                         }),
                         f:row({
-                            f:static_text({ title = "Admin email:", alignment = "right", width = lw }),
+                            label("Admin email", "admin_email"),
                             f:edit_field({ value = bind("adminEmail"), fill_horizontal = 1, immediate = true }),
                             f:static_text({ title = "for notifications", font = "<system/small>" }),
                         }),
@@ -382,7 +428,7 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
                         spacing = f:control_spacing(),
                         fill_horizontal = 1,
                         f:row({
-                            f:static_text({ title = "Password protect:", alignment = "right", width = lw }),
+                            label("Password protect"),
                             f:checkbox({
                                 title = "Require password to view gallery",
                                 value = bind("requirePassword"),
@@ -390,13 +436,13 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
                         }),
                         f:row({
                             visible = bind("requirePassword"),
-                            f:static_text({ title = "Gallery password:", alignment = "right", width = lw }),
+                            label("Gallery password", "password"),
                             f:password_field({ value = bind("password"), fill_horizontal = 1, immediate = true }),
                         }),
                         f:row({
-                            f:static_text({ title = "Expires at:", alignment = "right", width = lw }),
+                            label("Expires at", "expires_at"),
                             f:edit_field({ value = bind("expiresAt"), width_in_chars = 22, immediate = true }),
-                            f:static_text({ title = "YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS", font = "<system/small>" }),
+                            EventForm.hint(f, ctx, "expires_at", "YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS"),
                         }),
                     }),
                 }),
@@ -408,19 +454,21 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
                         spacing = f:control_spacing(),
                         fill_horizontal = 1,
                         f:row({
-                            f:static_text({ title = "Guest feedback:", alignment = "right", width = lw }),
+                            label("Guest feedback"),
                             f:checkbox({
                                 title = "Enable ratings, likes, comments & favorites",
                                 value = bind("feedbackEnabled"),
                             }),
                         }),
                         f:row({
-                            f:static_text({ title = "Color theme:", alignment = "right", width = lw }),
+                            label("Color theme"),
                             f:edit_field({ value = bind("colorTheme"), width_in_chars = 20, immediate = true }),
                             f:static_text({ title = "PicPeak preset name, optional", font = "<system/small>" }),
                         }),
                     }),
                 }),
+
+                EventForm.statusRows(f, ctx),
             }),
         }),
     })

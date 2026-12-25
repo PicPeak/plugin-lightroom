@@ -25,6 +25,7 @@ _G.inspect = require("inspect")
 require("util")
 require("ErrorHandler")
 require("TokenStore")
+require("GalleryPasswordStore")
 require("ServerStore")
 
 -- Global initializations

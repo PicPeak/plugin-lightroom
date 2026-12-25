@@ -19,7 +19,7 @@ No build step — the plugin runs directly from `picpeak-plugin.lrplugin/` insid
 
 ### Core Modules
 
-- **`PicPeakAPI.lua`** — REST client for PicPeak v1 API (`/api/v1`). Auth: `Authorization: Bearer pp_live_xxx`. Key methods: `getEvents()`, `createEvent(params)`, `uploadPhoto(eventId, filePath, fileName, replacesPhotoId)`, `getEventPhotos(eventId, filters)`, `checkConnectivity()`, `getEventShareUrl(eventId)`. Sign-in helpers (`login`, `submitMfa`, `createApiToken`, `revokeApiToken`) target `/api/auth` and `/api/admin`, NOT `/api/v1` — they deliberately bypass `API_BASE_PATH`.
+- **`PicPeakAPI.lua`** — REST client for PicPeak v1 API (`/api/v1`). Auth: `Authorization: Bearer pp_live_xxx`. Key methods: `getEvents()`, `getEventTypes()`, `getEventFieldRequirements()`, `createEvent(params)`, `uploadPhoto(eventId, filePath, fileName, replacesPhotoId)`, `getEventPhotos(eventId, filters)`, `checkConnectivity()`, `getEventShareUrl(eventId)`. Sign-in helpers (`login`, `submitMfa`, `createApiToken`, `revokeApiToken`) target `/api/auth` and `/api/admin`, NOT `/api/v1` — they deliberately bypass `API_BASE_PATH`.
 - **`ExportTask.lua`** — Export workflow: resolve event → iterate renditions → upload each photo → write metadata → show share link.
 - **`PublishTask.lua`** — Publish workflow: map collection to event (create if needed) → incremental uploads → collection management callbacks.
 
@@ -31,6 +31,7 @@ Base path: `/api/v1`. Token must have `write` + `admin` scopes.
 |--------|------|---------|
 | GET | `/events?limit=100` | List events (paginated, max 100) |
 | POST | `/events` | Create event (needs event_name, event_type) |
+| GET | `/event-types` | Active event types (`slug_prefix`, `name`) — the values `event_type` accepts |
 | GET | `/events/:id` | Get event details |
 | POST | `/events/:id/photos` | Upload a photo or video (multipart `photo` field; optional `replaces_photo_id`). Videos only when the server enables video file types; a video replaces only a video |
 | GET | `/events/:id/photos` | List photos with proofing marks (filters: `marked_only`, `mark_source`, `color_labels`, `my_color_labels`, `min_rating`, `my_min_rating`) |
@@ -38,13 +39,19 @@ Base path: `/api/v1`. Token must have `write` + `admin` scopes.
 
 **Limitations of v1 API**: No delete photo, no delete event, no rename event endpoints. The publish plugin warns users when these operations are attempted. Replacing a photo IS supported (`replaces_photo_id`), which is why re-publish updates in place rather than skipping. The id comes from `rendition.publishedPhotoId`; when the server answers 404 "No photo N" (deleted in PicPeak, or the gallery was recreated) `uploadPhoto` retries as a new upload.
 
-### Event types
+### Event types and mandatory fields come from the server
 
-`wedding`, `birthday`, `corporate`, `other`, `family`
+Both are the server admin's decision, so neither is hardcoded (`EventForm.lua`):
+
+- **Event types** — `GET /api/v1/event-types`. The catalogue is admin-editable, and `POST /events` rejects a slug that is not active. `EventForm.FALLBACK_EVENT_TYPES` (`other`, `wedding`, `birthday`, `corporate`, `family`) is used only until the server answers, or when it predates the endpoint. A stored type the server no longer has is moved to `other`, else to the server's first type.
+- **Mandatory fields** — the `event_require_*` switches (PicPeak → Settings → Events), read unauthenticated from `GET /api/public/settings`, which is outside `/api/v1`. **The v1 API does not enforce them** (`eventCreationService` skips them for `source: 'v1'`, and never fills in a default expiry), so the plugin does: the forms star the fields and disable Export / OK / Create while one is empty, and `ExportTask` / `PublishTask` check again right before `createEvent`, because a preset or an older collection runs without a dialog. If the settings cannot be read nothing beyond the event name is required — unknown is not the same as required.
+
+All three "create event" forms (Export dialog, the "choose on export" modal, publish collection settings) build their labels, type menu and status line through `EventForm`, so they cannot drift.
 
 ### UI Modules
 
-- **`SharedDialogSections.lua`** — Server connection section (URL + token + test button). Also exports `EVENT_TYPES` list.
+- **`SharedDialogSections.lua`** — Server connection section (URL + token + test button).
+- **`EventForm.lua`** — the server-driven parts of the new-event forms: type menu, required-field stars, the missing-fields check. Its rules are SDK-free and covered by `tests/event_form_test.lua`.
 - **`ExportDialogSections.lua`** / **`PublishDialogSections.lua`** — Service-specific dialog sections.
 
 ### Supporting Modules
@@ -61,6 +68,7 @@ Base path: `/api/v1`. Token must have `write` + `admin` scopes.
   Dispatch between the importer and the connection screen goes through `presentModalDialog`'s return value — **never nest modal dialogs**.
 - **`ConnectionDialog.lua`** — the connection controls as a standalone modal, sharing `SharedDialogSections.getConnectionRows` with the Export dialog and Plug-in Manager sections. Reached from the importer's "Connection…" button, which returns rather than opening it inline.
 - **`TokenStore.lua`** — the API token lives in the OS keychain (`LrPasswords`), NOT `LrPrefs`. Migrates a legacy plaintext token on first read. Keyed by server URL.
+- **`GalleryPasswordStore.lua`** — the Export dialog's gallery password for a new event, also in the keychain. It is deliberately NOT in `exportPresetFields` (presets and "last used" export settings are plaintext on disk), and `PicPeakAPI` blanks `password` in logged request bodies. Publish still keeps its password in the collection settings, i.e. in the catalog.
 - **`ImportSelectionsDialog.lua`** / **`ImportSelectionsTask.lua`** — the round-trip import. The task resolves PicPeak photos to local files by `source_filename` stem, then optionally by trailing digit run.
 - **`ColorLabelMerge.lua`** — merge rules. `COLOR_PRIORITY` mirrors `COLOR_LABEL_PRIORITY` in the picpeak backend (`backend/src/constants/colorLabels.js`) — update both together.
 - **`LoginDialog.lua`** — credentials-to-token exchange, including the TOTP step.

@@ -204,18 +204,27 @@ function util.extensionOf(filename)
 end
 
 --[[
-    The name a render is uploaded under. A photo keeps its catalog name: the
-    round-trip matches on it. A video takes the rendered file's extension,
-    because the export can transcode an .MOV to an H.264 .mp4 and PicPeak names
-    the stored file from what it is told. The stem is kept either way.
+    The name a render is uploaded under: the catalog file's stem with the
+    rendered file's extension.
+
+    The stem is what the round-trip matches on, so it always comes from the
+    catalog — never from the render, which the export may have renamed. The
+    extension has to describe what is actually being sent. PicPeak checks an
+    upload's content against its name: a JPEG render of DSC00050.ARW sent as
+    "DSC00050.ARW" is refused with "RAW container signature is invalid",
+    and a video is stored under the name it is told, so an .MOV transcoded to
+    H.264 must not arrive as .MOV.
+
+    When the render kept the catalog file's format (an "Original" export, or
+    a JPEG master) the catalog name is used untouched, case included.
 ]]
 function util.uploadNameFor(photo, renderedPath)
     local fileName = photo:getFormattedMetadata("fileName")
-    if not photo:getRawMetadata("isVideo") then
-        return fileName
-    end
     local stem, ext = util.stemOf(fileName), util.extensionOf(renderedPath)
     if not stem or not ext then
+        return fileName
+    end
+    if not photo:getRawMetadata("isVideo") and util.extensionOf(fileName) == ext then
         return fileName
     end
     return stem .. "." .. ext
