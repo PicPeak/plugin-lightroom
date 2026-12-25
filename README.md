@@ -24,6 +24,7 @@ Upload galleries to a self-hosted [PicPeak](https://github.com/PicPeak/picpeak) 
 - [Connect](#-connect)
 - [The round-trip](#-the-round-trip)
 - [Sending edits back](#-sending-edits-back)
+- [Creating events](#-creating-events)
 - [Multi-camera shoots](#-multi-camera-shoots)
 - [Videos](#-videos)
 - [Multiple servers](#-multiple-servers)
@@ -108,6 +109,15 @@ Renaming is safe because the import stamps the PicPeak photo id onto the catalog
 > [!WARNING]
 > Replacement only happens when the export target is **the same event** the photos were imported from. Export to a different event and every photo uploads as a new copy there.
 
+## 🆕 Creating events
+
+When you create a new event from the Export dialog, from *Choose on export* or from a publish collection, the form follows your server:
+
+- **Event types** are the ones set up in PicPeak → Settings → Event Types, custom ones included.
+- **Required fields** follow PicPeak → Settings → Events. They are marked with a `*`, and Export / OK / Create stays disabled until they are filled in. The server's API does not check these itself, so the plugin does — also for export presets and collections that never show a dialog.
+
+On a server too old to say, or one that cannot be reached, the plugin offers its built-in types and requires only the event name.
+
 ## 📷 Multi-camera shoots
 
 Two bodies both produce `IMG_1234.JPG`. Rename on ingest, **before uploading**, so the camera index becomes part of the number:
@@ -137,6 +147,7 @@ Sign in to a second PicPeak and the overview grows a **Server** picker — a stu
 - The token lives in the **OS keychain**, not Lightroom's preferences file.
 - Tokens are minted with a **one-year expiry** by default and are revocable per machine in **Settings → API Tokens**.
 - Signing in over plain `http://` warns before you type your password. Loopback is exempt.
+- A new event's **gallery password** is kept in the OS keychain too, not in export presets, and is left out of the log file. A password saved in a preset by an older plugin version stays in that preset until you re-save or delete it. Publish collections still store theirs in the catalog.
 
 The token carries the `admin` scope, because minting and revoking tokens requires it.
 
@@ -161,7 +172,7 @@ Enable logging in **Plug-in Manager → PicPeak → Logging**, reproduce, then u
 for f in tests/*_test.lua; do lua "$f" || exit 1; done
 ```
 
-Each file prints `N passed, M failed` and exits non-zero on a failure. `token_store_test.lua` guards the one-way move of the API token from plaintext prefs into the keychain: PicPeak shows a token once, so a wrong migration would sign you out for good. No Lua installed? `npx -p fengari-node-cli fengari tests/token_store_test.lua` runs the same file.
+Each file prints `N passed, M failed` and exits non-zero on a failure. `event_form_test.lua` covers the event types and required fields read from the server. `gallery_password_test.lua` checks that a gallery password reaches neither the log nor an export preset. `token_store_test.lua` guards the one-way move of the API token from plaintext prefs into the keychain: PicPeak shows a token once, so a wrong migration would sign you out for good. No Lua installed? `npx -p fengari-node-cli fengari tests/token_store_test.lua` runs the same file.
 
 ## 🙏 Credit
 

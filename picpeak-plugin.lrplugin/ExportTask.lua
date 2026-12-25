@@ -1,6 +1,8 @@
 require("PicPeakAPI")
 require("MetadataTask")
 require("SharedDialogSections")
+require("ExportDialogSections")
+require("EventForm")
 
 ExportTask = {}
 
@@ -12,6 +14,21 @@ local function showEventOptionsDialog(picpeak, exportParams)
         local f = LrView.osFactory()
         exportParams.eventMode = "none"
         exportParams.events = picpeak:getEvents() or {}
+
+        -- Event types and mandatory fields, as in the Export dialog. OK stays
+        -- disabled while a new event is missing something the server requires.
+        EventForm.attach(exportParams, ExportDialogSections.EVENT_FIELD_MAP, {
+            watch = { "eventMode" },
+            isActive = function(props) return props.eventMode == "new" end,
+            onChange = function(missing)
+                exportParams.eventFormCanSubmit = (#missing == 0)
+            end,
+        })
+        EventForm.load(exportParams, picpeak, "newEventType")
+        local lw = LrView.share("label_width")
+        local function label(text, fieldId)
+            return EventForm.label(f, exportParams, text, lw, fieldId)
+        end
 
         local dialogContent = f:column({
             bind_to_object = exportParams,
@@ -36,11 +53,7 @@ local function showEventOptionsDialog(picpeak, exportParams)
                     f:separator({ fill_horizontal = 1 }),
 
                     f:row({
-                        f:static_text({
-                            title = "Event mode:",
-                            alignment = "right",
-                            width = LrView.share("label_width"),
-                        }),
+                        label("Event mode"),
                         f:popup_menu({
                             fill_horizontal = 1,
                             items = {
@@ -60,11 +73,7 @@ local function showEventOptionsDialog(picpeak, exportParams)
                             object = exportParams,
                             transform = function(value) return value == "existing" end,
                         }),
-                        f:static_text({
-                            title = "Event:",
-                            alignment = "right",
-                            width = LrView.share("label_width"),
-                        }),
+                        label("Event"),
                         f:popup_menu({
                             fill_horizontal = 1,
                             value = LrView.bind("eventId"),
@@ -83,34 +92,45 @@ local function showEventOptionsDialog(picpeak, exportParams)
                         spacing = f:control_spacing(),
                         fill_horizontal = 1,
                         f:row({
-                            f:static_text({ title = "Event name:", alignment = "right", width = LrView.share("label_width") }),
+                            label("Event name", "event_name"),
                             f:edit_field({ fill_horizontal = 1, value = LrView.bind("newEventName"), immediate = true }),
                         }),
                         f:row({
-                            f:static_text({ title = "Event type:", alignment = "right", width = LrView.share("label_width") }),
-                            f:popup_menu({
-                                value = LrView.bind("newEventType"),
-                                items = SharedDialogSections.EVENT_TYPES,
-                                immediate = true,
-                            }),
+                            label("Event type"),
+                            EventForm.typeMenu(f, exportParams, "newEventType"),
                         }),
                         f:row({
-                            f:static_text({ title = "Customer name:", alignment = "right", width = LrView.share("label_width") }),
+                            label("Event date", "event_date"),
+                            f:edit_field({ width_in_chars = 14, value = LrView.bind("newEventDate"), immediate = true }),
+                            EventForm.hint(f, exportParams, "event_date", "YYYY-MM-DD"),
+                        }),
+                        f:row({
+                            label("Customer name", "customer_name"),
                             f:edit_field({ fill_horizontal = 1, value = LrView.bind("newEventCustomerName"), immediate = true }),
                         }),
                         f:row({
-                            f:static_text({ title = "Customer email:", alignment = "right", width = LrView.share("label_width") }),
+                            label("Customer email", "customer_email"),
                             f:edit_field({ fill_horizontal = 1, value = LrView.bind("newEventCustomerEmail"), immediate = true }),
                         }),
                         f:row({
-                            f:static_text({ title = "Password protect:", alignment = "right", width = LrView.share("label_width") }),
+                            label("Admin email", "admin_email"),
+                            f:edit_field({ fill_horizontal = 1, value = LrView.bind("newEventAdminEmail"), immediate = true }),
+                        }),
+                        f:row({
+                            label("Password protect"),
                             f:checkbox({ title = "Require password", value = LrView.bind("newEventRequirePassword") }),
                         }),
                         f:row({
                             visible = LrView.bind("newEventRequirePassword"),
-                            f:static_text({ title = "Password:", alignment = "right", width = LrView.share("label_width") }),
+                            label("Password", "password"),
                             f:password_field({ fill_horizontal = 1, value = LrView.bind("newEventPassword"), immediate = true }),
                         }),
+                        f:row({
+                            label("Expires at", "expires_at"),
+                            f:edit_field({ width_in_chars = 22, value = LrView.bind("newEventExpiresAt"), immediate = true }),
+                            EventForm.hint(f, exportParams, "expires_at", "YYYY-MM-DD"),
+                        }),
+                        EventForm.statusRows(f, exportParams),
                     }),
                 }),
             }),
@@ -119,6 +139,9 @@ local function showEventOptionsDialog(picpeak, exportParams)
         local dialogResult = LrDialogs.presentModalDialog({
             title = "PicPeak event options",
             contents = dialogContent,
+            actionBinding = {
+                enabled = { bind_to_object = exportParams, key = "eventFormCanSubmit" },
+            },
         })
 
         if dialogResult ~= "ok" then
@@ -135,6 +158,12 @@ end
 -- Resolve event for export
 -- ---------------------------------------------------------------------------
 local function resolveEventForExport(picpeak, exportParams)
+    -- The gallery password is not part of the export settings; fetch it from
+    -- the keychain so a preset, and the dialog below, start from it.
+    if util.nilOrEmpty(exportParams.newEventPassword) then
+        exportParams.newEventPassword = GalleryPasswordStore.get()
+    end
+
     if exportParams.eventMode == "onexport" then
         if not showEventOptionsDialog(picpeak, exportParams) then
             return true, nil  -- canceled
@@ -159,8 +188,22 @@ local function resolveEventForExport(picpeak, exportParams)
             )
             return true, nil  -- treat as canceled / error
         end
+        -- Checked here as well as in the dialogs: an export preset runs
+        -- without either, and the v1 API does not enforce these itself.
+        local missing = EventForm.missingFields(
+            EventForm.collect(exportParams, ExportDialogSections.EVENT_FIELD_MAP),
+            picpeak:getEventFieldRequirements()
+        )
+        if #missing > 0 then
+            ErrorHandler.handleError(
+                "This PicPeak server requires more details for a new event.",
+                EventForm.missingMessage(missing) .. ". Fill them in under "
+                    .. "\"PicPeak Gallery Event\" in the export settings."
+            )
+            return true, nil
+        end
         log:trace("ExportTask: creating new event '" .. name .. "'")
-        local newId = picpeak:createEvent({
+        local newId, createError = picpeak:createEvent({
             event_name          = name,
             event_type          = exportParams.newEventType,
             event_date          = exportParams.newEventDate,
@@ -177,7 +220,7 @@ local function resolveEventForExport(picpeak, exportParams)
         if not newId then
             ErrorHandler.handleError(
                 "Failed to create PicPeak event. Check connection and logs.",
-                "ExportTask: createEvent returned nil"
+                createError or "ExportTask: createEvent returned nil"
             )
             return true, nil
         end

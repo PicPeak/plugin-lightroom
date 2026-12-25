@@ -30,6 +30,21 @@ local function safeDecodeJson(response, context)
     return decoded
 end
 
+-- A request body as it may appear in the log: the same JSON with secrets
+-- blanked. The log is a plaintext file users attach to bug reports.
+local SECRET_BODY_KEYS = { password = true, client_password = true }
+
+local function bodyForLog(body)
+    if type(body) ~= "table" then
+        return tostring(body)
+    end
+    local copy = {}
+    for key, value in pairs(body) do
+        copy[key] = SECRET_BODY_KEYS[key] and "<redacted>" or value
+    end
+    return JSON:encode(copy)
+end
+
 local function logRequestStart(api, method, apiPath)
     log:trace("PicPeakAPI: Preparing " .. method .. " request " .. api.url .. API_BASE_PATH .. apiPath)
 end
@@ -55,6 +70,23 @@ local function handleRequestFailure(method, apiPath, status, headers, response)
             local msg = decoded.error or decoded.message
             if type(msg) == "string" then
                 parsedErrorString = parsedErrorString .. " - " .. msg
+            elseif type(decoded.errors) == "table" then
+                -- express-validator answers { errors = { { path, msg }, … } }
+                -- with no top-level message; without this a rejected event
+                -- reads as a bare "HTTP 400".
+                local parts = {}
+                for _, item in ipairs(decoded.errors) do
+                    if type(item) == "table" then
+                        local field = item.path or item.field or item.param
+                        local text = item.msg or item.message
+                        if type(text) == "string" then
+                            parts[#parts + 1] = (type(field) == "string" and (field .. ": ") or "") .. text
+                        end
+                    end
+                end
+                if #parts > 0 then
+                    parsedErrorString = parsedErrorString .. " - " .. table.concat(parts, "; ")
+                end
             end
         end
     end
@@ -294,13 +326,82 @@ function PicPeakAPI:createEvent(params)
         body.feedback_enabled = params.feedback_enabled and true or false
     end
 
-    log:trace("createEvent body: " .. JSON:encode(body))
-    local parsedResponse = self:doPostRequest("/events", body)
+    local parsedResponse, errReason = self:doPostRequest("/events", body)
     if parsedResponse and parsedResponse.id then
         log:info("createEvent: id=" .. tostring(parsedResponse.id) .. " slug=" .. tostring(parsedResponse.slug))
         return parsedResponse.id, parsedResponse.share_url
     end
-    return nil
+    return nil, errReason
+end
+
+--[[
+    The event types this server accepts, as { title, value } popup items.
+
+    The catalogue is admin-editable (Settings -> Event Types), so the slugs
+    are discovered here rather than hardcoded: a renamed or deleted default
+    is rejected by POST /events, and a custom type would never be offered.
+
+    Returns nil when the server has no such endpoint (it predates it), the
+    token may not read it, or the catalogue is empty — the caller then keeps
+    its built-in list. Quiet on purpose: this runs while a dialog opens, and
+    an old server must not greet the user with an error.
+]]
+function PicPeakAPI:getEventTypes()
+    local parsed = self:doGetRequestAllow404("/event-types")
+    if type(parsed) ~= "table" or type(parsed.eventTypes) ~= "table" then
+        return nil
+    end
+    local items = {}
+    for _, row in ipairs(parsed.eventTypes) do
+        if type(row) == "table" and type(row.slug_prefix) == "string" and row.slug_prefix ~= "" then
+            local name = (type(row.name) == "string" and row.name ~= "") and row.name or row.slug_prefix
+            items[#items + 1] = { title = name, value = row.slug_prefix }
+        end
+    end
+    if #items == 0 then
+        return nil
+    end
+    return items
+end
+
+--[[
+    Which event fields the server's admin has made mandatory (Settings ->
+    Events), keyed by v1 body key:
+
+        { event_date, customer_name, customer_email, admin_email, expires_at }
+
+    These live in the public settings, outside /api/v1 and without auth — the
+    same place the admin UI's own create form reads them. The v1 API does not
+    enforce them, so the plugin has to.
+
+    Returns nil when the settings cannot be read. A switch the server does
+    not report counts as off: unknown is not the same as required.
+]]
+function PicPeakAPI:getEventFieldRequirements()
+    if util.nilOrEmpty(self.url) then
+        return nil
+    end
+    local response, headers = LrHttp.get(
+        self.url .. "/api/public/settings",
+        { { field = "Accept", value = "application/json" } },
+        HTTP_TIMEOUT_DEFAULT
+    )
+    if not headers or headers.status ~= SUCCESS_STATUS_GET then
+        log:warn("getEventFieldRequirements: public settings not readable, status="
+            .. tostring(headers and headers.status))
+        return nil
+    end
+    local decoded = safeDecodeJson(response, "getEventFieldRequirements")
+    if type(decoded) ~= "table" then
+        return nil
+    end
+    return {
+        event_date = decoded.event_require_event_date == true,
+        customer_name = decoded.event_require_customer_name == true,
+        customer_email = decoded.event_require_customer_email == true,
+        admin_email = decoded.event_require_admin_email == true,
+        expires_at = decoded.event_require_expiration == true,
+    }
 end
 
 -- ---------------------------------------------------------------------------
@@ -738,7 +839,7 @@ end
 function PicPeakAPI:doPostRequest(apiPath, postBody)
     logRequestStart(self, "POST", apiPath)
     if postBody ~= nil then
-        log:trace("PicPeakAPI: POST body " .. JSON:encode(postBody))
+        log:trace("PicPeakAPI: POST body " .. bodyForLog(postBody))
     end
     local response, headers = LrHttp.post(
         self.url .. API_BASE_PATH .. apiPath,
