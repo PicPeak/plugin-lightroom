@@ -1,9 +1,10 @@
 --[[
     Upload naming for photos and videos (issue 8).
 
-    A photo is uploaded under its catalog name, which the round-trip matches
-    on. A video takes the rendered file's extension, so an .MOV exported as an
-    H.264 .mp4 is not stored on PicPeak as .MOV.
+    A render is uploaded under the catalog file's stem, which the round-trip
+    matches on, with the extension of what was actually rendered: PicPeak
+    checks content against the name, so a JPEG render of a RAW must not
+    arrive as .ARW, nor an .MOV exported as an H.264 .mp4 as .MOV.
 
     Run from the repository root with any Lua 5.1+ interpreter:
 
@@ -35,7 +36,19 @@ local function fakePhoto(fileName, isVideo)
 end
 
 local photo = fakePhoto("IMG_1234.CR3", false)
-check("a photo keeps its catalog name", util.uploadNameFor(photo, "/tmp/render/IMG_1234.jpg") == "IMG_1234.CR3")
+-- Sent as .CR3, PicPeak checks the JPEG against the RAW signature and
+-- refuses it: "HTTP 422 - RAW container signature is invalid".
+check("a RAW rendered to JPEG is uploaded as a JPEG",
+    util.uploadNameFor(photo, "/tmp/render/IMG_1234.jpg") == "IMG_1234.jpg",
+    util.uploadNameFor(photo, "/tmp/render/IMG_1234.jpg"))
+check("the stem comes from the catalog, not from a renamed render",
+    util.uploadNameFor(photo, "/tmp/render/Smith_Wedding_001.jpg") == "IMG_1234.jpg")
+check("a RAW exported as original keeps its catalog name",
+    util.uploadNameFor(photo, "/tmp/render/IMG_1234.CR3") == "IMG_1234.CR3")
+check("a JPEG master keeps its catalog name, case included",
+    util.uploadNameFor(fakePhoto("IMG_1234.JPG", false), "/tmp/render/IMG_1234.jpg") == "IMG_1234.JPG")
+check("a photo render without an extension leaves the catalog name",
+    util.uploadNameFor(photo, "/tmp/render/IMG_1234") == "IMG_1234.CR3")
 
 local mov = fakePhoto("CLIP_0001.MOV", true)
 check("a transcoded video takes the rendered extension",
