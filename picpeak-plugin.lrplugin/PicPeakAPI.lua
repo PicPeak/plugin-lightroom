@@ -312,6 +312,12 @@ local MIME_TYPES = {
     png = "image/png", tiff = "image/tiff", tif = "image/tiff",
     gif = "image/gif", webp = "image/webp", heic = "image/heic",
     heif = "image/heif", bmp = "image/bmp",
+    -- The RAW types PicPeak accepts, named as the server names them. A RAW
+    -- original declared as image/jpeg fails the server's content check.
+    dng = "image/x-adobe-dng", arw = "image/x-sony-arw", sr2 = "image/x-sony-sr2",
+    srf = "image/x-sony-srf", cr2 = "image/x-canon-cr2", nef = "image/x-nikon-nef",
+    nrw = "image/x-nikon-nrw", pef = "image/x-pentax-pef", srw = "image/x-samsung-srw",
+    orf = "image/x-olympus-orf",
     -- The video types PicPeak accepts.
     mp4 = "video/mp4", m4v = "video/mp4", mov = "video/quicktime",
     webm = "video/webm", avi = "video/x-msvideo",

@@ -194,28 +194,31 @@ function util.stemOf(filename)
     return (name:gsub("%.[^.]+$", ""))
 end
 
--- The lowercase extension without the dot, or nil.
+-- The lowercase extension without the dot, or nil. Only the last path
+-- segment counts: a dot in a folder name ("/tmp/render.1/IMG_1234") is not
+-- an extension.
 function util.extensionOf(filename)
     if util.nilOrEmpty(filename) then
         return nil
     end
-    local ext = tostring(filename):match("%.([^.]+)$")
+    local leaf = tostring(filename):gsub("^.*[/\\]", "")
+    local ext = leaf:match("%.([^.]+)$")
     return ext and ext:lower() or nil
 end
 
 --[[
-    The name a render is uploaded under. A photo keeps its catalog name: the
-    round-trip matches on it. A video takes the rendered file's extension,
-    because the export can transcode an .MOV to an H.264 .mp4 and PicPeak names
-    the stored file from what it is told. The stem is kept either way.
+    The name a render is uploaded under: the catalog file's stem with the
+    rendered file's extension. PicPeak reads the type from the name, so a JPEG
+    rendered from an .ARW must not arrive as .ARW (it would be checked as a RAW
+    and refused), and an .MOV transcoded to H.264 must arrive as .mp4. An
+    "Original" export, or any render whose type matches the catalog file,
+    keeps the catalog name as it is. The round-trip matches on the stem only,
+    so it is unaffected.
 ]]
 function util.uploadNameFor(photo, renderedPath)
     local fileName = photo:getFormattedMetadata("fileName")
-    if not photo:getRawMetadata("isVideo") then
-        return fileName
-    end
     local stem, ext = util.stemOf(fileName), util.extensionOf(renderedPath)
-    if not stem or not ext then
+    if not stem or not ext or ext == util.extensionOf(fileName) then
         return fileName
     end
     return stem .. "." .. ext

@@ -149,7 +149,7 @@ The token carries the `admin` scope, because minting and revoking tokens require
 | **Labels didn't change** | The default conflict mode never overwrites. Switch to *PicPeak wins* or *Highest priority wins*. |
 | **No colours at all** | Colour labels are probably disabled on that event. |
 | **Video upload fails** | The server does not take videos yet, the file type is not enabled in PicPeak's upload settings, or the clip is over the video size limit. |
-| **RAW upload fails** | The **server** needs `exiftool` to read RAW files (`apt-get install libimage-exiftool-perl`). Exporting JPEG avoids it entirely. |
+| **RAW upload fails** | Exporting the **Original** of a RAW photo uploads the RAW itself. PicPeak accepts DNG, ARW, SR2, SRF, CR2, NEF, NRW, PEF, SRW and ORF (not yet CR3, RAF or RW2), and the **server** needs `exiftool` to read them (`apt-get install libimage-exiftool-perl`). Exporting JPEG avoids both: the render is uploaded as `<name>.jpg`. |
 
 Enable logging in **Plug-in Manager → PicPeak → Logging**, reproduce, then use **Show log file**.
 
