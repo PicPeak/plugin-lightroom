@@ -44,8 +44,10 @@ function ExportDialogSections.startDialog(propertyTable)
         GalleryPasswordStore.set(props.newEventPassword)
     end)
 
-    -- While a new event is being set up and a mandatory field is empty the
-    -- Export button stays disabled, with the reason shown beside it.
+    -- While a new event is being set up and the server would refuse it (no
+    -- name, or protection without a password) the Export button stays
+    -- disabled, with the reason shown beside it. The studio's other field
+    -- switches are only marked, never enforced.
     EventForm.attach(propertyTable, ExportDialogSections.EVENT_FIELD_MAP, {
         watch = { "eventMode" },
         isActive = function(props) return props.eventMode == "new" end,

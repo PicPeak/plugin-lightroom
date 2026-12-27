@@ -114,7 +114,8 @@ Renaming is safe because the import stamps the PicPeak photo id onto the catalog
 When you create a new event from the Export dialog, from *Choose on export* or from a publish collection, the form follows your server:
 
 - **Event types** are the ones set up in PicPeak → Settings → Event Types, custom ones included.
-- **Required fields** follow PicPeak → Settings → Events. They are marked with a `*`, and Export / OK / Create stays disabled until they are filled in. The server's API does not check these itself, so the plugin does — also for export presets and collections that never show a dialog.
+- **Fields your studio asks for** (PicPeak → Settings → Events) are marked with a `*` and "recommended", and the form lists any that are still empty. They never block an export: PicPeak's API deliberately does not require them from integrations. Export / OK / Create is only disabled when the server would refuse the event, without a name or with password protection but no password.
+- **A stored event type the server no longer has** (an export preset or a publish collection from an older version, e.g. `other` on a server with custom types) is replaced by `other` where it exists, else by the server's first type, also when no dialog is shown.
 
 On a server too old to say, or one that cannot be reached, the plugin offers its built-in types and requires only the event name.
 

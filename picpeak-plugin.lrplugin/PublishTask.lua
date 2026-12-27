@@ -47,17 +47,12 @@ local function resolvePublishEvent(picpeak, exportContext)
         end
     end
 
-    -- The settings dialog blocks saving while a mandatory field is empty, but
-    -- the server's requirements can change after the collection was made,
-    -- and the v1 API does not enforce them itself.
-    local missing = EventForm.missingFields(
-        EventForm.collect(cs, EVENT_FIELD_MAP),
-        picpeak:getEventFieldRequirements(),
-        { skip = EVENT_FORM_SKIP }
-    )
+    -- The settings dialog blocks saving without a password when protection
+    -- is on, but a collection made by an older version never went through it.
+    local missing = EventForm.blockingFields(EventForm.collect(cs, EVENT_FIELD_MAP), { skip = EVENT_FORM_SKIP })
     if #missing > 0 then
         ErrorHandler.handleError(
-            "This PicPeak server requires more details before it creates the event for '"
+            "PicPeak needs more details before it creates the event for '"
                 .. collectionName .. "'.",
             EventForm.missingMessage(missing) .. ". Add them in the collection's settings and publish again."
         )
@@ -67,7 +62,9 @@ local function resolvePublishEvent(picpeak, exportContext)
     -- Build creation params from collection settings
     local newId, shareUrl = picpeak:createEvent({
         event_name          = collectionName,
-        event_type          = cs.eventType,
+        -- An older collection keeps the type it was saved with, which the
+        -- server's catalogue may not have (issue 15).
+        event_type          = EventForm.typeForServer(picpeak, cs.eventType),
         event_date          = cs.eventDate,
         customer_name       = cs.customerName,
         customer_email      = cs.customerEmail,
@@ -304,13 +301,19 @@ function PublishTask.viewForCollectionSettings(f, publishSettings, info)
     local cs = info.collectionSettings or {}
     seedPluginContext(ctx, cs)
 
-    -- Create/Save stays disabled while a field the server requires is empty.
+    -- Create/Save stays disabled only while the server would refuse the
+    -- event (protection without a password). Lightroom reads the flag from
+    -- the collection settings; set on the context too, which the form binds.
     EventForm.attach(ctx, EVENT_FIELD_MAP, {
         skip = EVENT_FORM_SKIP,
         watch = { "albumCreationStrategy" },
         isActive = function(props) return props.albumCreationStrategy == "collection" end,
         onChange = function(missing)
-            ctx.LR_canSaveCollection = (#missing == 0)
+            local canSave = (#missing == 0)
+            ctx.LR_canSaveCollection = canSave
+            if info.collectionSettings then
+                info.collectionSettings.LR_canSaveCollection = canSave
+            end
         end,
     })
 

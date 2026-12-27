@@ -15,8 +15,9 @@ local function showEventOptionsDialog(picpeak, exportParams)
         exportParams.eventMode = "none"
         exportParams.events = picpeak:getEvents() or {}
 
-        -- Event types and mandatory fields, as in the Export dialog. OK stays
-        -- disabled while a new event is missing something the server requires.
+        -- Event types and the studio's field switches, as in the Export
+        -- dialog. OK stays disabled only while the server would refuse the
+        -- event (no name, or protection without a password).
         EventForm.attach(exportParams, ExportDialogSections.EVENT_FIELD_MAP, {
             watch = { "eventMode" },
             isActive = function(props) return props.eventMode == "new" end,
@@ -189,23 +190,25 @@ local function resolveEventForExport(picpeak, exportParams)
             return true, nil  -- treat as canceled / error
         end
         -- Checked here as well as in the dialogs: an export preset runs
-        -- without either, and the v1 API does not enforce these itself.
-        local missing = EventForm.missingFields(
-            EventForm.collect(exportParams, ExportDialogSections.EVENT_FIELD_MAP),
-            picpeak:getEventFieldRequirements()
+        -- without either.
+        local missing = EventForm.blockingFields(
+            EventForm.collect(exportParams, ExportDialogSections.EVENT_FIELD_MAP)
         )
         if #missing > 0 then
             ErrorHandler.handleError(
-                "This PicPeak server requires more details for a new event.",
+                "PicPeak needs more details for a new event.",
                 EventForm.missingMessage(missing) .. ". Fill them in under "
                     .. "\"PicPeak Gallery Event\" in the export settings."
             )
             return true, nil
         end
+        -- A preset never opens the dialog that would move a stored type the
+        -- server no longer has (issue 15), so the type is checked here too.
+        local eventType = EventForm.typeForServer(picpeak, exportParams.newEventType)
         log:trace("ExportTask: creating new event '" .. name .. "'")
         local newId, createError = picpeak:createEvent({
             event_name          = name,
-            event_type          = exportParams.newEventType,
+            event_type          = eventType,
             event_date          = exportParams.newEventDate,
             customer_name       = exportParams.newEventCustomerName,
             customer_email      = exportParams.newEventCustomerEmail,

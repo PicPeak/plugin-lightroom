@@ -177,10 +177,38 @@ do
     check("the server's types replace the fallback", props.eventTypeItems[1].value == "portrait")
     check("a stored type the server lacks is replaced", props.newEventType == "portrait")
     observers.eventRequirements()
-    check("the requirement shows once loaded", props.eventFormStatus == "Required: Customer name", props.eventFormStatus)
+    -- The studio's switch is a recommendation: v1 does not enforce it, so it
+    -- never blocks the dialog (issue 15 review).
+    check("a studio switch is shown as a notice",
+        props.eventFormNotice == "Your PicPeak settings ask for: Customer name", props.eventFormNotice)
+    check("a studio switch does not block", props.eventFormStatus == "" and #seen == 0, props.eventFormStatus)
     props.newEventCustomerName = "Anna"
     observers.newEventCustomerName()
-    check("filling the field clears it", props.eventFormStatus == "" and #seen == 0)
+    check("filling the field clears the notice", props.eventFormNotice == "")
+    props.newEventName = ""
+    observers.newEventName()
+    check("an empty name blocks", props.eventFormStatus == "Required: Event name" and #seen == 1, props.eventFormStatus)
+end
+
+do
+    local blocking = EventForm.blockingFields({ event_name = "x" }, { skip = {} })
+    check("only enforced fields block", #blocking == 0)
+    blocking = EventForm.blockingFields({ event_name = "x", require_password = true })
+    check("protection without a password blocks", #blocking == 1 and blocking[1] == "Gallery password")
+    check("no notice when nothing is recommended", EventForm.recommendedMessage({}) == "")
+end
+
+-- A preset or an older collection never opens the dialog that reconciles the
+-- type, so createEvent's caller checks it against the server (issue 15).
+do
+    serve({ [BASE .. "/api/v1/event-types"] = { status = 200, body = { eventTypes = {
+        { slug_prefix = "hochzeit", name = "Hochzeit" }, { slug_prefix = "anderes", name = "Anderes" },
+    } } } })
+    check("a stored type the server lacks is replaced before create",
+        EventForm.typeForServer(api, "other") == "hochzeit")
+    check("a stored type the server has is kept", EventForm.typeForServer(api, "anderes") == "anderes")
+    serve({})
+    check("without an answer the stored type is sent unchanged", EventForm.typeForServer(api, "other") == "other")
 end
 
 -- A rejected event carries express-validator's reason, not a bare HTTP 400.

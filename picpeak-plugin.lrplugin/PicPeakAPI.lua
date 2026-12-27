@@ -824,7 +824,8 @@ function PicPeakAPI:doGetRequestAllow404(apiPath)
     logRequestStart(self, "GET", apiPath)
     local response, headers = LrHttp.get(
         self.url .. API_BASE_PATH .. apiPath,
-        self:createHeaders()
+        self:createHeaders(),
+        HTTP_TIMEOUT_DEFAULT
     )
 
     if not headers then
