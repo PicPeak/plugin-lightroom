@@ -36,6 +36,7 @@ dofile("picpeak-plugin.lrplugin/PicPeakAPI.lua")
 
 -- Each call to postMultipart answers with the next scripted response and
 -- records the replaces_photo_id it was sent.
+local lastContentType
 local function serve(responses)
     local sent = {}
     _G.LrHttp = {
@@ -43,6 +44,7 @@ local function serve(responses)
             local replaces = false
             for _, chunk in ipairs(chunks) do
                 if chunk.name == "replaces_photo_id" then replaces = chunk.value end
+                if chunk.name == "photo" then lastContentType = chunk.contentType end
             end
             sent[#sent + 1] = replaces
             local r = responses[#sent]
@@ -90,6 +92,23 @@ do
     local sent = serve({ { status = 400, body = { error = "An image can only replace an image" } } })
     local id, err = api:uploadPhoto(3, "/tmp/r/IMG_1.jpg", "IMG_1.jpg", "7")
     check("a refused replace is not retried as new", id == nil and #sent == 1, tostring(err))
+end
+
+-- Declared types (issue 12) -------------------------------------------------------
+
+-- PicPeak checks the bytes against the declared type, so a RAW original must
+-- be declared as the RAW type the server knows, not as image/jpeg.
+for path, expected in pairs({
+    ["/tmp/r/_DSC9008.ARW"] = "image/x-sony-arw",
+    ["/tmp/r/DSC_0001.NEF"] = "image/x-nikon-nef",
+    ["/tmp/r/IMG_0001.CR2"] = "image/x-canon-cr2",
+    ["/tmp/r/IMG_0001.dng"] = "image/x-adobe-dng",
+    ["/tmp/r/P1000001.ORF"] = "image/x-olympus-orf",
+    ["/tmp/r/IMG_0001.jpg"] = "image/jpeg",
+}) do
+    serve({ { status = 201, body = { id = 1 } } })
+    api:uploadPhoto(3, path, path:match("[^/]+$"), nil)
+    check(path .. " is declared as " .. expected, lastContentType == expected, tostring(lastContentType))
 end
 
 -- Render failures ----------------------------------------------------------------
