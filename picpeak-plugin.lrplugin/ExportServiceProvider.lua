@@ -23,7 +23,8 @@ return {
         { key = "newEventCustomerPhone",    default = "" },
         { key = "newEventAdminEmail",       default = "" },
         { key = "newEventRequirePassword",  default = false },
-        { key = "newEventPassword",         default = "" },
+        -- newEventPassword is deliberately NOT a preset field: presets are
+        -- plaintext on disk. It lives in the keychain (GalleryPasswordStore).
         { key = "newEventExpiresAt",        default = "" },
         { key = "newEventFeedbackEnabled",  default = false },
         { key = "newEventColorTheme",       default = "" },

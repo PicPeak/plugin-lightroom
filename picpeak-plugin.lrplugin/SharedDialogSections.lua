@@ -5,15 +5,6 @@ require("ServerStore")
 
 SharedDialogSections = {}
 
--- PicPeak event types for UI menus
-SharedDialogSections.EVENT_TYPES = {
-    { title = "Other", value = "other" },
-    { title = "Wedding", value = "wedding" },
-    { title = "Birthday", value = "birthday" },
-    { title = "Corporate", value = "corporate" },
-    { title = "Family", value = "family" },
-}
-
 --[[
     Seed a dialog's connection fields from prefs, and write any change back.
 
